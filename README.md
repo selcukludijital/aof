@@ -4,7 +4,7 @@
 
 Kullanıcının kendi cihazından seçtiği uyumlu PDF çalışma dokümanlarını %100 tarayıcı içinde (sunucusuz) etkileşimli testlere dönüştüren, akıllı tekrar/benzer çalışma setleri oluşturan ve Açıköğretim (AÖF) uyumlu 4 yanlış 1 doğru geçme notunu hesaplayan bağımsız eğitim aracıdır.
 
-🌐 **Canlı Site:** [https://selcuklu-akademi.github.io/aof/](https://selcuklu-akademi.github.io/aof/)
+🌐 **Canlı Site:** [https://selcukludijital.com/aof/](https://selcukludijital.com/aof/)
 
 ## Bağımsızlık, Telif ve Gizlilik
 - **Resmî Kurumlarla Bağı Yoktur:** Anadolu Üniversitesi, T.C. MEB veya herhangi bir resmî/özel kurumla kurumsal bağlantısı bulunmamaktadır.
