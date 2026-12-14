@@ -1,6 +1,6 @@
-# Selçuklu Akademi | Açıköğretim Quiz Atölyesi
+# Selçuklu Dijital | Açıköğretim Pratik & Not Aracı
 
-**Hasbî Eğitim Faaliyetleri • Bağımsız ve Ücretsiz Dijital Çalışma Aracı**
+**Hasbî Dijital Araçlar • Bağımsız ve Ücretsiz Dijital Çalışma Aracı**
 
 Kullanıcının kendi cihazından seçtiği uyumlu PDF çalışma dokümanlarını %100 tarayıcı içinde (sunucusuz) etkileşimli testlere dönüştüren, akıllı tekrar/benzer çalışma setleri oluşturan ve Açıköğretim (AÖF) uyumlu 4 yanlış 1 doğru geçme notunu hesaplayan bağımsız eğitim aracıdır.
 

@@ -1,7 +1,7 @@
 {
-  "name": "Selçuklu Akademi — Açıköğretim Quiz Atölyesi",
-  "short_name": "Açıköğretim Quiz",
-  "description": "Hasbî Eğitim Faaliyetleri — Açıköğretim (AÖF) Uyumlu Bağımsız Çalışma ve Geçme Notu Aracı",
+  "name": "Selçuklu Dijital — Açıköğretim Pratik & Not Aracı",
+  "short_name": "Açıköğretim Aracı",
+  "description": "Hasbî Dijital Araçlar — Açıköğretim (AÖF) Uyumlu Bağımsız Çalışma ve Geçme Notu Aracı",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
