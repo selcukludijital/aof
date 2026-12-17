@@ -390,11 +390,9 @@
   // 2D. PERIOD LABEL NORMALIZATION & CHRONOLOGICAL SORTING
   // =========================================================================
   function normalizePeriodLabel(rawText, fallbackFilename) {
-    const extractFrom = (src) => {
+    const extractParts = (src) => {
       const text = String(src || '').replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
       const yearMatch = text.match(/\b(20\d{2})\b/);
-      if (!yearMatch) return null;
-      const year = yearMatch[1];
       const lower = text.toLocaleLowerCase('tr-TR');
 
       let season = '';
@@ -406,26 +404,33 @@
       if (/tek\s*ders/.test(lower)) examType = 'Tek Ders';
       else if (/üç\s*ders|uc\s*ders/.test(lower)) examType = 'Üç Ders';
       else if (/yaz\s*okulu|okulu/.test(lower)) examType = 'Okulu';
-      else if (/dönem\s*sonu|donem\s*sonu|\bfinal\b/.test(lower)) examType = 'Dönem Sonu';
+      else if (/dönem\s*sonu|donem\s*sonu|\bfinal\b|bitirme/.test(lower)) examType = 'Dönem Sonu';
       else if (/\bara\b|\bvize\b/.test(lower)) examType = 'Ara';
 
+      if (!yearMatch && !season && !examType) return null;
+      return {
+        year: yearMatch ? yearMatch[1] : '',
+        season,
+        examType
+      };
+    };
+
+    const fromRaw = extractParts(rawText);
+    const fromFile = extractParts(fallbackFilename);
+    const year = (fromRaw && fromRaw.year) || (fromFile && fromFile.year) || '';
+    const season = (fromRaw && fromRaw.season) || (fromFile && fromFile.season) || '';
+    const examType = (fromRaw && fromRaw.examType) || (fromFile && fromFile.examType) || '';
+
+    if (year) {
       const parts = [year];
       if (season) parts.push(season);
       if (examType) {
         if (season === 'Yaz' && examType === 'Okulu') parts.push('Okulu');
-        else if (examType !== 'Okulu') parts.push(examType);
+        else if (examType === 'Okulu') parts.push('Yaz Okulu');
+        else parts.push(examType);
       }
       return parts.join(' ');
-    };
-
-    const fromRaw = extractFrom(rawText);
-    const fromFile = extractFrom(fallbackFilename);
-    if (fromRaw && fromFile) {
-      // Pick the more specific one if both share the same year
-      return fromFile.length > fromRaw.length ? fromFile : fromRaw;
     }
-    if (fromRaw) return fromRaw;
-    if (fromFile) return fromFile;
 
     const cleaned = String(rawText || '').replace(/\s+/g, ' ').trim();
     return cleaned || 'Dönem 1';
@@ -1787,7 +1792,7 @@
 
       // Detect course name & period label from Page 1
       if (p === 1) {
-        const periodMatch = fullPageText.match(/(20\d{2}\s*(?:GÜZ|BAHAR|YAZ)\s*(?:ARA|DÖNEM\s*SONU|FİNAL|TEK\s*DERS|ÜÇ\s*DERS|OKULU)?)/i);
+        const periodMatch = fullPageText.match(/(20\d{2}\s*(?:GÜZ|BAHAR|YAZ)\s*(?:DÖNEM[İI]\s*)?(?:ARA|DÖNEM\s*SONU|FİNAL|BİTİRME|TEK\s*DERS|ÜÇ\s*DERS|OKULU)?)/i);
         if (periodMatch) detectedPeriodLabel = periodMatch[1].replace(/\s+/g, ' ').trim();
 
         // Fallback course name detection from Page 1 header lines (used when filename is generic/numeric)
@@ -2345,25 +2350,45 @@
             list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'smart'); });
           } else {
             const groupOrder = [
-              { key: 'final', title: 'Dönem Sonu (Bitirme)' },
-              { key: 'summer', title: 'Yaz Okulu' },
               { key: 'midterm', title: 'Ara Sınav' },
-              { key: 'other', title: 'Diğer Sınavlar' }
+              { key: 'final', title: 'Bitirme' },
+              { key: 'summer', title: 'Yaz Okulu' },
+              { key: 'other', title: 'Diğer' }
             ];
-            const buckets = { final: [], summer: [], midterm: [], other: [] };
+            const buckets = { midterm: [], final: [], summer: [], other: [] };
             list.forEach((entry) => {
               buckets[getPeriodExamCategory(entry.label)].push(entry);
             });
             const nonEmptyGroups = groupOrder.filter((g) => buckets[g.key].length > 0);
             if (nonEmptyGroups.length >= 2) {
-              nonEmptyGroups.forEach((g) => {
-                itemsHtml += `
-                  <div class="period-group-header">
-                    <span>${escapeHtml(g.title)}</span>
-                    <span class="period-group-count">${buckets[g.key].length}</span>
-                  </div>`;
-                buckets[g.key].forEach((entry) => { itemsHtml += renderSubItem(entry, 'period'); });
-              });
+              let activeCat = subject.activePeriodCategory;
+              if (!activeCat || !buckets[activeCat] || buckets[activeCat].length === 0) {
+                const openPeriod = state.activeTarget && state.activeTarget.subjectId === subject.id && state.activeTarget.type === 'period'
+                  ? list.find((p) => p.id === state.activeTarget.itemId)
+                  : null;
+                activeCat = openPeriod ? getPeriodExamCategory(openPeriod.label) : nonEmptyGroups[0].key;
+                subject.activePeriodCategory = activeCat;
+              }
+
+              const pillsHtml = nonEmptyGroups.map((g) => {
+                const items = buckets[g.key];
+                const total = items.length;
+                const done = items.filter((p) => {
+                  const st = state.examStates[makeExamKey('period', p.id)];
+                  return st && st.status === 'completed' && st.lastScore !== null;
+                }).length;
+                const countText = done > 0 ? `${done}/${total}` : `${total}`;
+                const isDoneAll = done > 0 && done === total;
+                const isActiveCat = g.key === activeCat;
+                return `
+                  <button type="button" class="period-filter-btn ${isActiveCat ? 'active' : ''} ${isDoneAll ? 'all-done' : ''}" data-action="period-cat" data-subject="${subject.id}" data-cat="${g.key}">
+                    <span class="period-filter-title">${escapeHtml(g.title)}</span>
+                    <span class="period-filter-count">${countText}</span>
+                  </button>`;
+              }).join('');
+
+              itemsHtml += `<div class="period-filter-tabs">${pillsHtml}</div>`;
+              buckets[activeCat].forEach((entry) => { itemsHtml += renderSubItem(entry, 'period'); });
             } else {
               list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'period'); });
             }
@@ -2483,6 +2508,9 @@
     const { subject, item, examKey } = resolved;
     if (subject.periods.length > 1) {
       state.openCourseKey = subject.id;
+      if (target.type === 'period') {
+        subject.activePeriodCategory = getPeriodExamCategory(item.label);
+      }
     }
     state.activeTarget = { subjectId: subject.id, type: target.type, itemId: item.id, examKey };
     const examState = getOrCreateExamState(examKey);
@@ -3385,6 +3413,10 @@
       renderSidebar();
     } else if (action === 'tab') {
       subject.activeTab = btn.dataset.tab;
+      state.openCourseKey = subject.id;
+      renderSidebar();
+    } else if (action === 'period-cat') {
+      subject.activePeriodCategory = btn.dataset.cat;
       state.openCourseKey = subject.id;
       renderSidebar();
     } else if (action === 'open') {
