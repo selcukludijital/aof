@@ -444,6 +444,16 @@
     return 'other';
   }
 
+  function getSmartSetCategory(entry) {
+    if (entry && (entry.category === 'repeat' || entry.category === 'similar' || entry.category === 'unique')) {
+      return entry.category;
+    }
+    const lower = String((entry && entry.shortTitle) || '').toLocaleLowerCase('tr-TR');
+    if (lower.includes('tekrar')) return 'repeat';
+    if (lower.includes('benzer')) return 'similar';
+    return 'unique';
+  }
+
   function buildPeriodContentSignature(questions) {
     if (!Array.isArray(questions) || !questions.length) return '';
     return questions
@@ -2347,7 +2357,48 @@
           };
 
           if (subject.activeTab === 'smart') {
-            list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'smart'); });
+            const smartGroupOrder = [
+              { key: 'repeat', title: 'Tekrarlar' },
+              { key: 'similar', title: 'Benzerler' },
+              { key: 'unique', title: 'Özgünler' }
+            ];
+            const smartBuckets = { repeat: [], similar: [], unique: [] };
+            list.forEach((entry) => {
+              smartBuckets[getSmartSetCategory(entry)].push(entry);
+            });
+            const nonEmptySmart = smartGroupOrder.filter((g) => smartBuckets[g.key].length > 0);
+            if (nonEmptySmart.length >= 2) {
+              let activeSmartCat = subject.activeSmartCategory;
+              if (!activeSmartCat || !smartBuckets[activeSmartCat] || smartBuckets[activeSmartCat].length === 0) {
+                const openSmart = state.activeTarget && state.activeTarget.subjectId === subject.id && state.activeTarget.type === 'smart'
+                  ? list.find((s) => s.id === state.activeTarget.itemId)
+                  : null;
+                activeSmartCat = openSmart ? getSmartSetCategory(openSmart) : nonEmptySmart[0].key;
+                subject.activeSmartCategory = activeSmartCat;
+              }
+
+              const smartPillsHtml = nonEmptySmart.map((g) => {
+                const items = smartBuckets[g.key];
+                const total = items.length;
+                const done = items.filter((s) => {
+                  const st = state.examStates[makeExamKey('smart', s.id)];
+                  return st && st.status === 'completed' && st.lastScore !== null;
+                }).length;
+                const countText = done > 0 ? `${done}/${total}` : `${total}`;
+                const isDoneAll = done > 0 && done === total;
+                const isActiveCat = g.key === activeSmartCat;
+                return `
+                  <button type="button" class="period-filter-btn ${isActiveCat ? 'active' : ''} ${isDoneAll ? 'all-done' : ''}" data-action="smart-cat" data-subject="${subject.id}" data-cat="${g.key}">
+                    <span class="period-filter-title">${escapeHtml(g.title)}</span>
+                    <span class="period-filter-count">${countText}</span>
+                  </button>`;
+              }).join('');
+
+              itemsHtml += `<div class="period-filter-tabs">${smartPillsHtml}</div>`;
+              smartBuckets[activeSmartCat].forEach((entry) => { itemsHtml += renderSubItem(entry, 'smart'); });
+            } else {
+              list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'smart'); });
+            }
           } else {
             const groupOrder = [
               { key: 'midterm', title: 'Ara Sınav' },
@@ -2510,6 +2561,8 @@
       state.openCourseKey = subject.id;
       if (target.type === 'period') {
         subject.activePeriodCategory = getPeriodExamCategory(item.label);
+      } else if (target.type === 'smart') {
+        subject.activeSmartCategory = getSmartSetCategory(item);
       }
     }
     state.activeTarget = { subjectId: subject.id, type: target.type, itemId: item.id, examKey };
@@ -3417,6 +3470,10 @@
       renderSidebar();
     } else if (action === 'period-cat') {
       subject.activePeriodCategory = btn.dataset.cat;
+      state.openCourseKey = subject.id;
+      renderSidebar();
+    } else if (action === 'smart-cat') {
+      subject.activeSmartCategory = btn.dataset.cat;
       state.openCourseKey = subject.id;
       renderSidebar();
     } else if (action === 'open') {
