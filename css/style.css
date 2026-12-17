@@ -635,6 +635,34 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   gap: 6px;
 }
 
+.period-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.period-group-header:first-child {
+  margin-top: 2px;
+}
+
+.period-group-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--border);
+  color: var(--text-secondary);
+}
+
 .sidebar-footer {
   padding: 12px;
   border-top: 1px solid var(--border);

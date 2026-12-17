@@ -431,6 +431,27 @@
     return cleaned || 'Dönem 1';
   }
 
+  function getPeriodExamCategory(label) {
+    const lower = String(label || '').toLocaleLowerCase('tr-TR');
+    if (/dönem\s*sonu|donem\s*sonu|\bfinal\b|bitirme/.test(lower)) return 'final';
+    if (/yaz\s*okulu|\byaz\b|okulu/.test(lower)) return 'summer';
+    if (/\bara\b|\bvize\b/.test(lower)) return 'midterm';
+    return 'other';
+  }
+
+  function buildPeriodContentSignature(questions) {
+    if (!Array.isArray(questions) || !questions.length) return '';
+    return questions
+      .slice(0, 3)
+      .map((q) => String((q && (q.stemText || q.rawText)) || '')
+        .toLocaleLowerCase('tr-TR')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80))
+      .filter(Boolean)
+      .join('||');
+  }
+
   function parsePeriodSortKey(label) {
     const str = String(label || '');
     const lower = str.toLocaleLowerCase('tr-TR');
@@ -2111,6 +2132,7 @@
 
     let firstTarget = null;
     let successCount = 0;
+    const touchedSubjects = new Set();
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -2143,12 +2165,13 @@
           state.subjects.push(subject);
         }
 
-        // Duplicate period guard (same file or identical normalized period + first stem)
-        const firstStem = parsed.questions[0] ? (parsed.questions[0].stemText || '').slice(0, 80) : '';
+        // Content-based duplicate guard (compares first 3 question stems + question count)
+        const parsedSig = buildPeriodContentSignature(parsed.questions);
         const isDuplicate = subject.periods.some((p) => {
-          if (p.filename === parsed.filename && p.questions.length === parsed.questions.length) return true;
-          const pStem = p.questions[0] ? (p.questions[0].stemText || '').slice(0, 80) : '';
-          return p.label === parsed.periodLabel && p.questions.length === parsed.questions.length && firstStem && pStem === firstStem;
+          if (p.questions.length !== parsed.questions.length) return false;
+          const pSig = buildPeriodContentSignature(p.questions);
+          if (parsedSig && pSig) return pSig === parsedSig;
+          return p.filename === parsed.filename && p.label === parsed.periodLabel;
         });
         if (isDuplicate) {
           showToast(`${subject.name} • ${parsed.periodLabel} zaten yüklü, tekrar eklenmedi.`, 'warning');
@@ -2168,18 +2191,9 @@
           matchedAnswers: parsed.matchedAnswers
         };
         subject.periods.push(periodObj);
-        sortSubjectPeriods(subject);
+        touchedSubjects.add(subject);
 
-        if (subject.periods.length >= 2) {
-          rebuildSmartSetsForSubject(subject);
-          subject.activeTab = 'smart';
-          if (!firstTarget || (firstTarget.subjectId === subject.id && firstTarget.type === 'period')) {
-            if (subject.smartSets.length > 0) {
-              firstTarget = { subjectId: subject.id, type: 'smart', itemId: subject.smartSets[0].id };
-              state.openCourseKey = subject.id;
-            }
-          }
-        } else if (!firstTarget) {
+        if (!firstTarget) {
           firstTarget = { subjectId: subject.id, type: 'period', itemId: periodObj.id };
         }
 
@@ -2188,6 +2202,23 @@
         console.error(err);
         showToast(`${file.name} işlenemedi: ${err.message || err}`, 'error');
       }
+    }
+
+    if (touchedSubjects.size > 0) {
+      els.processingFilename.textContent = 'Akıllı setler hazırlanıyor...';
+      els.processingStatus.textContent = `${touchedSubjects.size} ders analiz ediliyor...`;
+      els.processingBar.style.width = '100%';
+      touchedSubjects.forEach((subject) => {
+        sortSubjectPeriods(subject);
+        if (subject.periods.length >= 2) {
+          rebuildSmartSetsForSubject(subject);
+          subject.activeTab = 'smart';
+          if (subject.smartSets.length > 0 && (!firstTarget || (firstTarget.subjectId === subject.id && firstTarget.type === 'period'))) {
+            firstTarget = { subjectId: subject.id, type: 'smart', itemId: subject.smartSets[0].id };
+            state.openCourseKey = subject.id;
+          }
+        }
+      });
     }
 
     sortAllSubjects();
@@ -2299,17 +2330,44 @@
 
         let itemsHtml = '';
         if (isExpanded) {
-          list.forEach((entry) => {
-            const type = subject.activeTab === 'smart' ? 'smart' : 'period';
+          const renderSubItem = (entry, type) => {
             const key = makeExamKey(type, entry.id);
             const cls = getItemStatusClass(key, key === activeKey);
             const label = type === 'smart' ? `${entry.shortTitle} (${entry.questions.length})` : entry.label;
-            itemsHtml += `
+            return `
               <button type="button" class="sidebar-item sub-item ${cls}" data-action="open" data-subject="${subject.id}" data-type="${type}" data-item="${entry.id}" title="${escapeHtml(label)}">
                 <span class="sidebar-item-label">${escapeHtml(label)}</span>
                 ${getStatusPillsHtml(key)}
               </button>`;
-          });
+          };
+
+          if (subject.activeTab === 'smart') {
+            list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'smart'); });
+          } else {
+            const groupOrder = [
+              { key: 'final', title: 'Dönem Sonu (Bitirme)' },
+              { key: 'summer', title: 'Yaz Okulu' },
+              { key: 'midterm', title: 'Ara Sınav' },
+              { key: 'other', title: 'Diğer Sınavlar' }
+            ];
+            const buckets = { final: [], summer: [], midterm: [], other: [] };
+            list.forEach((entry) => {
+              buckets[getPeriodExamCategory(entry.label)].push(entry);
+            });
+            const nonEmptyGroups = groupOrder.filter((g) => buckets[g.key].length > 0);
+            if (nonEmptyGroups.length >= 2) {
+              nonEmptyGroups.forEach((g) => {
+                itemsHtml += `
+                  <div class="period-group-header">
+                    <span>${escapeHtml(g.title)}</span>
+                    <span class="period-group-count">${buckets[g.key].length}</span>
+                  </div>`;
+                buckets[g.key].forEach((entry) => { itemsHtml += renderSubItem(entry, 'period'); });
+              });
+            } else {
+              list.forEach((entry) => { itemsHtml += renderSubItem(entry, 'period'); });
+            }
+          }
         }
 
         html += `
@@ -3257,12 +3315,61 @@
       els.fileInput.click();
     }
   });
+  async function readDirectoryEntriesRecursive(dirEntry) {
+    const collected = [];
+    const reader = dirEntry.createReader();
+    const readBatch = () => new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+    let batch = await readBatch();
+    while (batch && batch.length > 0) {
+      for (const entry of batch) {
+        if (entry.isFile) {
+          const file = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+          if (file && (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf')) {
+            collected.push(file);
+          }
+        } else if (entry.isDirectory) {
+          const nested = await readDirectoryEntriesRecursive(entry);
+          collected.push(...nested);
+        }
+      }
+      batch = await readBatch();
+    }
+    return collected;
+  }
+
+  async function collectPdfFilesFromDataTransfer(dataTransfer) {
+    const fallbackFiles = Array.from((dataTransfer && dataTransfer.files) || []);
+    const items = dataTransfer && dataTransfer.items ? Array.from(dataTransfer.items) : [];
+    const entries = items
+      .map((item) => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null))
+      .filter(Boolean);
+
+    if (entries.length > 0) {
+      const files = [];
+      for (const entry of entries) {
+        if (entry.isFile) {
+          const file = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+          if (file && (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf')) {
+            files.push(file);
+          }
+        } else if (entry.isDirectory) {
+          const nested = await readDirectoryEntriesRecursive(entry);
+          files.push(...nested);
+        }
+      }
+      if (files.length > 0) return files;
+    }
+
+    return fallbackFiles;
+  }
+
   els.dropzone.addEventListener('dragover', (e) => { e.preventDefault(); els.dropzone.classList.add('drag-over'); });
   els.dropzone.addEventListener('dragleave', () => els.dropzone.classList.remove('drag-over'));
-  els.dropzone.addEventListener('drop', (e) => {
+  els.dropzone.addEventListener('drop', async (e) => {
     e.preventDefault();
     els.dropzone.classList.remove('drag-over');
-    handlePdfFiles(e.dataTransfer.files);
+    const droppedFiles = await collectPdfFilesFromDataTransfer(e.dataTransfer);
+    handlePdfFiles(droppedFiles);
   });
 
   els.sidebarCourseList.addEventListener('click', (e) => {
