@@ -1,8 +1,8 @@
-const CACHE_NAME = 'selcuklu-akademi-aof-v11';
+const CACHE_NAME = 'selcuklu-akademi-aof-v12';
 const APP_SHELL = [
   './',
   './index.html',
-  './css/style.css?v=6',
+  './css/style.css?v=7',
   './js/app.js?v=8',
   './assets/logo.png?v=2',
   './assets/favicon.png?v=2',
